@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tax Time Reminder</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+        }
+
+        .container {
+            text-align: center;
+            background: white;
+            padding: 50px;
+            border-radius: 20px;
+            box-shadow: 0 10px 50px rgba(0, 0, 0, 0.3);
+            min-width: 500px;
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+        }
+
+        .timer {
+            font-size: 48px;
+            color: #666;
+            margin: 30px 0;
+            font-weight: bold;
+        }
+
+        .alarm-message {
+            font-size: 72px;
+            color: #d32f2f;
+            font-weight: bold;
+            margin: 30px 0;
+            animation: flash 1s infinite;
+        }
+
+        @keyframes flash {
+            0%, 49% {
+                opacity: 1;
+            }
+            50%, 100% {
+                opacity: 0;
+            }
+        }
+
+        .success-message {
+            font-size: 72px;
+            color: #4caf50;
+            font-weight: bold;
+        }
+
+        #successScreen:not(.hidden) {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: white;
+            border-radius: 20px;
+        }
+
+        button {
+            margin: 10px;
+            padding: 15px 30px;
+            font-size: 18px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: bold;
+        }
+
+        .start-btn {
+            background: #4caf50;
+            color: white;
+        }
+
+        .start-btn:hover {
+            background: #45a049;
+        }
+
+        .later-btn {
+            background: #ff9800;
+            color: white;
+        }
+
+        .later-btn:hover {
+            background: #e68900;
+        }
+
+        .done-btn {
+            background: #2196f3;
+            color: white;
+        }
+
+        .done-btn:hover {
+            background: #0b7dda;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        .alarm-counter {
+            font-size: 24px;
+            color: #666;
+            margin-bottom: 20px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Tax Time Reminder</h1>
+
+        <div id="startScreen">
+            <p>Ready to be reminded about your taxes?</p>
+            <button class="start-btn" onclick="startTimer()">Start Reminder</button>
+        </div>
+
+        <div id="timerScreen" class="hidden">
+            <p>Timer running...</p>
+            <div class="timer" id="timer">0:10</div>
+        </div>
+
+        <div id="alarmScreen" class="hidden">
+            <div class="alarm-counter">Times reminded: <span id="alarmCount">0</span></div>
+            <div id="alarmMessagesContainer"></div>
+            <button class="later-btn" onclick="remindLater()">Fuck off ill do it later!</button>
+            <button class="done-btn" onclick="taskCompleted()">I did my taxes!</button>
+        </div>
+
+        <div id="successScreen" class="hidden">
+            <div class="success-message">YOU DID YOUR TAXES! GOOD JOB!</div>
+            <button class="start-btn" onclick="resetProgram()" style="margin-top: 30px;">Reset and Start Over</button>
+        </div>
+    </div>
+
+    <script>
+        let timerInterval;
+        let audioContext;
+        let timeRemaining = 3600; // 1 hour
+        let alarmInterval;
+        let currentOscillator;
+        // Load alarm count from localStorage, or start at 0
+        let alarmCount = parseInt(localStorage.getItem('alarmCount')) || 0;
+        // Load completion status from localStorage, or start at false
+        let hasCompleted = localStorage.getItem('hasCompleted') === 'true';
+        // Load saved timer state
+        let savedTimeRemaining = parseInt(localStorage.getItem('timeRemaining')) || 3600;
+        let savedScreen = localStorage.getItem('currentScreen') || 'start';
+
+        // Update display on page load and restore state
+        window.addEventListener('DOMContentLoaded', function() {
+            document.getElementById('alarmCount').textContent = alarmCount;
+
+            // If user has completed the task, show success screen
+            if (hasCompleted) {
+                document.getElementById('startScreen').classList.add('hidden');
+                document.getElementById('successScreen').classList.remove('hidden');
+                localStorage.setItem('currentScreen', 'success');
+            }
+            // Restore timer screen if that's where they left off
+            else if (savedScreen === 'timer') {
+                timeRemaining = savedTimeRemaining;
+                document.getElementById('startScreen').classList.add('hidden');
+                document.getElementById('timerScreen').classList.remove('hidden');
+                updateTimerDisplay();
+                // Resume the countdown
+                timerInterval = setInterval(() => {
+                    timeRemaining--;
+                    updateTimerDisplay();
+                    localStorage.setItem('timeRemaining', timeRemaining);
+
+                    if (timeRemaining <= 0) {
+                        clearInterval(timerInterval);
+                        showAlarm();
+                    }
+                }, 1000);
+            }
+            // If refreshing on alarm screen, start a brand new timer
+            else if (savedScreen === 'alarm') {
+                document.getElementById('startScreen').classList.add('hidden');
+                document.getElementById('timerScreen').classList.remove('hidden');
+                timeRemaining = 3600; // Reset to 1 hour
+                localStorage.setItem('timeRemaining', timeRemaining);
+                localStorage.setItem('currentScreen', 'timer');
+                updateTimerDisplay();
+                // Start fresh countdown
+                timerInterval = setInterval(() => {
+                    timeRemaining--;
+                    localStorage.setItem('timeRemaining', timeRemaining);
+                    updateTimerDisplay();
+
+                    if (timeRemaining <= 0) {
+                        clearInterval(timerInterval);
+                        showAlarm();
+                    }
+                }, 1000);
+            }
+        });
+
+        // Prevent user from closing the page without confirmation (except on success screen)
+        window.addEventListener('beforeunload', function(e) {
+            // Only prevent closing if user hasn't completed the task
+            if (!hasCompleted) {
+                // Show confirmation dialog when trying to close/refresh
+                e.preventDefault();
+                e.returnValue = ''; // Chrome requires returnValue to be set
+                return ''; // For older browsers
+            }
+            // If hasCompleted is true, allow normal page closing
+        });
+
+        function playAlarm() {
+            // Create audio context for alarm sound
+            audioContext = new (window.AudioContext || window.webkitAudioContext)();
+
+            // Function to play a single beep
+            function beep() {
+                const oscillator = audioContext.createOscillator();
+                const gainNode = audioContext.createGain();
+
+                oscillator.connect(gainNode);
+                gainNode.connect(audioContext.destination);
+
+                oscillator.frequency.value = 800; // Frequency in Hz
+                oscillator.type = 'sine';
+
+                gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.5);
+
+                oscillator.start(audioContext.currentTime);
+                oscillator.stop(audioContext.currentTime + 0.5);
+            }
+
+            // Play alarm continuously every 600ms
+            beep(); // Play first beep immediately
+            alarmInterval = setInterval(beep, 600);
+        }
+
+        function stopAlarm() {
+            // Stop the continuous alarm
+            if (alarmInterval) {
+                clearInterval(alarmInterval);
+                alarmInterval = null;
+            }
+        }
+
+        function startTimer() {
+            // Hide start screen, show timer screen
+            document.getElementById('startScreen').classList.add('hidden');
+            document.getElementById('timerScreen').classList.remove('hidden');
+
+            timeRemaining = 3600; // Reset to 1 hour
+            localStorage.setItem('timeRemaining', timeRemaining);
+            localStorage.setItem('currentScreen', 'timer');
+            updateTimerDisplay();
+
+            timerInterval = setInterval(() => {
+                timeRemaining--;
+                localStorage.setItem('timeRemaining', timeRemaining);
+                updateTimerDisplay();
+
+                if (timeRemaining <= 0) {
+                    clearInterval(timerInterval);
+                    showAlarm();
+                }
+            }, 1000);
+        }
+
+        function updateTimerDisplay() {
+            const minutes = Math.floor(timeRemaining / 60);
+            const seconds = timeRemaining % 60;
+            document.getElementById('timer').textContent =
+                `${minutes}:${seconds.toString().padStart(2, '0')}`;
+        }
+
+        function showAlarm() {
+            // Increment alarm counter
+            alarmCount++;
+            // Save to localStorage so it persists across page refreshes
+            localStorage.setItem('alarmCount', alarmCount);
+            localStorage.setItem('currentScreen', 'alarm');
+            document.getElementById('alarmCount').textContent = alarmCount;
+
+            // Calculate number of messages to show (1 for every 2 times ignored, starting at 1)
+            const numMessages = Math.floor((alarmCount - 1) / 2) + 1;
+
+            // Clear and regenerate alarm messages
+            const container = document.getElementById('alarmMessagesContainer');
+            container.innerHTML = '';
+            for (let i = 0; i < numMessages; i++) {
+                const messageDiv = document.createElement('div');
+                messageDiv.className = 'alarm-message';
+                messageDiv.textContent = 'TAXES!!!! DO YOUR TAXES!!!';
+                container.appendChild(messageDiv);
+            }
+
+            // Hide timer screen, show alarm screen
+            document.getElementById('timerScreen').classList.add('hidden');
+            document.getElementById('alarmScreen').classList.remove('hidden');
+
+            // Play alarm sound
+            playAlarm();
+        }
+
+        function remindLater() {
+            // Stop the alarm
+            stopAlarm();
+
+            // Hide alarm screen, restart timer
+            document.getElementById('alarmScreen').classList.add('hidden');
+            document.getElementById('timerScreen').classList.remove('hidden');
+
+            startTimer();
+        }
+
+        function resetProgram() {
+            // Reset the counter and completion status
+            alarmCount = 0;
+            hasCompleted = false;
+            localStorage.setItem('alarmCount', 0);
+            localStorage.setItem('hasCompleted', 'false');
+            localStorage.setItem('currentScreen', 'start');
+            localStorage.setItem('timeRemaining', 3600);
+            document.getElementById('alarmCount').textContent = alarmCount;
+
+            // Hide success screen, show start screen
+            document.getElementById('successScreen').classList.add('hidden');
+            document.getElementById('startScreen').classList.remove('hidden');
+        }
+
+        function taskCompleted() {
+            // Prompt for passcode
+            const passcode = prompt('Enter 4-digit passcode to confirm:');
+
+            // Check if passcode is the reset code
+            if (passcode === '0000') {
+                // Reset the counter and completion status
+                alarmCount = 0;
+                hasCompleted = false;
+                localStorage.setItem('alarmCount', 0);
+                localStorage.setItem('hasCompleted', 'false');
+                localStorage.setItem('currentScreen', 'start');
+                localStorage.setItem('timeRemaining', 3600);
+                document.getElementById('alarmCount').textContent = alarmCount;
+                alert('Counter has been reset!');
+                // Stop alarm and go back to start screen
+                stopAlarm();
+                document.getElementById('alarmScreen').classList.add('hidden');
+                document.getElementById('startScreen').classList.remove('hidden');
+            }
+            // Check if passcode is correct
+            else if (passcode === '1234') {
+                // Mark as completed so user can close page freely
+                hasCompleted = true;
+                localStorage.setItem('hasCompleted', 'true');
+                localStorage.setItem('currentScreen', 'success');
+
+                // Stop the alarm
+                stopAlarm();
+
+                // Hide alarm screen, show success message
+                document.getElementById('alarmScreen').classList.add('hidden');
+                document.getElementById('successScreen').classList.remove('hidden');
+            } else {
+                // Incorrect passcode - show alert and keep alarm going
+                alert('THATS THE WRONG CODE');
+            }
+        }
+    </script>
+</body>
+</html>
